@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   extractAssistantText,
+  extractFencedCodeBlocks,
   filterMessages,
   handleExtendedCopy,
   listCopyableMessages,
@@ -307,5 +308,61 @@ describe("handleExtendedCopy", () => {
       expect(copied).toEqual([]);
       expect(d.notify).toHaveBeenCalledWith(expect.stringContaining("interactive"), "warning");
     });
+  });
+});
+
+describe("extractFencedCodeBlocks", () => {
+  it("does not close a fence on backticks inside an indented line", () => {
+    const md = [
+      "**Commit message:**",
+      "",
+      "```",
+      "runtime(markdown): code spans",
+      "",
+      "Problem:  Code spans delimited by three or more backticks, like",
+      "          ```` ``` ````, are highlighted wrongly.",
+      "Solution: Match a code span with a single region.",
+      "```",
+      "",
+      "After you commit, I'll do commit 2: (`\\|^$`).",
+    ].join("\n");
+
+    expect(extractFencedCodeBlocks(md)).toEqual([
+      {
+        language: undefined,
+        code: [
+          "runtime(markdown): code spans",
+          "",
+          "Problem:  Code spans delimited by three or more backticks, like",
+          "          ```` ``` ````, are highlighted wrongly.",
+          "Solution: Match a code span with a single region.",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  it("closes a longer fence only on a run at least as long", () => {
+    const md = "````markdown\n```js\nx()\n```\n````";
+    expect(extractFencedCodeBlocks(md)).toEqual([{ language: "markdown", code: "```js\nx()\n```" }]);
+  });
+
+  it("supports tilde fences", () => {
+    expect(extractFencedCodeBlocks("~~~sh\necho ```\n~~~")).toEqual([{ language: "sh", code: "echo ```" }]);
+  });
+
+  it("strips the opening fence indentation from code lines", () => {
+    expect(extractFencedCodeBlocks("  ```py\n  a = 1\n    b = 2\n c = 3\n  ```")).toEqual([
+      { language: "py", code: "a = 1\n  b = 2\nc = 3" },
+    ]);
+  });
+
+  it("ignores triple backticks in prose and inline code", () => {
+    expect(extractFencedCodeBlocks("Use ```` ``` ```` to quote.\nThen ```js inline``` text.")).toEqual([]);
+  });
+
+  it("runs an unclosed block to the end of the text", () => {
+    expect(extractFencedCodeBlocks("text\n```go\nfunc main() {}\n")).toEqual([
+      { language: "go", code: "func main() {}" },
+    ]);
   });
 });

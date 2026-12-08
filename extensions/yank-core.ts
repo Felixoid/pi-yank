@@ -93,21 +93,36 @@ export type CopyableMessage = {
   turnSize: number;
 };
 
-function extractFencedCodeBlocks(markdown: string): CodeBlockOption[] {
+const OPENING_FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+
+/** Fenced code blocks per CommonMark; an unclosed block runs to the end of the text. */
+export function extractFencedCodeBlocks(markdown: string): CodeBlockOption[] {
   const blocks: CodeBlockOption[] = [];
-  const regex = /```([^\n`]*)\n([\s\S]*?)```/g;
+  const lines = markdown.split(/\r?\n/);
 
-  for (const match of markdown.matchAll(regex)) {
-    const languageRaw = match[1]?.trim();
-    const code = (match[2] ?? "").replace(/\n$/, "");
-    if (!code.trim()) {
-      continue;
+  let i = 0;
+  while (i < lines.length) {
+    const open = OPENING_FENCE.exec(lines[i]);
+    i += 1;
+    if (!open) continue;
+
+    const [, indent, fence, info] = open;
+    if (fence[0] === "`" && info.includes("`")) continue;
+
+    const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+    const stripIndent = new RegExp(`^ {0,${indent.length}}`);
+    const body: string[] = [];
+    while (i < lines.length && !closing.test(lines[i])) {
+      body.push(lines[i].replace(stripIndent, ""));
+      i += 1;
     }
+    i += 1;
 
-    blocks.push({
-      language: languageRaw.length > 0 ? languageRaw : undefined,
-      code,
-    });
+    const code = body.join("\n").replace(/\n$/, "");
+    if (!code.trim()) continue;
+
+    const language = info.trim();
+    blocks.push({ language: language.length > 0 ? language : undefined, code });
   }
 
   return blocks;
